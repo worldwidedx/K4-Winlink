@@ -1,0 +1,124 @@
+diff --git a/crates/xara-arq/src/hf/session.rs b/crates/xara-arq/src/hf/session.rs
+--- a/crates/xara-arq/src/hf/session.rs
++++ b/crates/xara-arq/src/hf/session.rs
+@@ -15,7 +15,7 @@
+ use crate::textcomp::{START_STATE, compress, fill_frame, turn_compresses};
+ use crate::time::{DISC_TIMEOUT_LIMIT, IDLE_POLL, IDLE_POLL_LIMIT, SECOND, Time};
+ use std::collections::VecDeque;
+-use xara_phy::call::{call_hash, is_us_call};
++use xara_phy::call::call_hash;
+ use xara_phy::hf::ctrl::code::*;
+ use xara_phy::hf::ctrl::{Fmt, Role};
+ use xara_phy::hf::frame::{Control, Header, build_frame, term_marker};
+@@ -539,7 +539,7 @@
+     }
+ 
+     fn cwid(&self) -> bool {
+-        self.cfg.cwid || is_us_call(&self.mycall)
++        self.cfg.cwid
+     }
+ 
+     fn close(&mut self, blanks: u32) {
+diff --git a/crates/xara/src/station/mod.rs b/crates/xara/src/station/mod.rs
+--- a/crates/xara/src/station/mod.rs
++++ b/crates/xara/src/station/mod.rs
+@@ -134,7 +134,10 @@
+     fn cq_frame(&mut self, call: &str, bw: Option<&str>) -> bool;
+     fn set_ignore_dcd(&mut self, on: bool);
+     fn set_bw(&mut self, bw: Bw) -> bool;
+-    fn set_p2p(&mut self, on: bool);
++    fn set_p2p(&mut self, on: bool);
++    fn set_cwid(&mut self, _on: bool) -> bool {
++        false // Unsupported on FM.
++    }
+     fn set_kiss_rx(&mut self, on: bool);
+ 
+     fn drain(&mut self) {
+diff --git a/crates/xara/src/tnc.rs b/crates/xara/src/tnc.rs
+--- a/crates/xara/src/tnc.rs
++++ b/crates/xara/src/tnc.rs
+@@ -446,7 +446,8 @@
+                 true
+             }
+             Command::Bw(b) => idle && self.station.set_bw(b),
+-            Command::Gateway | Command::Cwid(_) => M::CWID_GATEWAY,
++            Command::Gateway => M::CWID_GATEWAY,
++            Command::Cwid(on) => idle && self.station.set_cwid(on),
+             Command::Public(_) => true,
+             Command::TuneOff => {
+                 self.stop_tune();
+diff --git a/crates/xara/src/station/hf.rs b/crates/xara/src/station/hf.rs
+--- a/crates/xara/src/station/hf.rs
++++ b/crates/xara/src/station/hf.rs
+@@ -301,9 +301,10 @@
+                 let rnd = &mut self.tx_rnd;
+                 (self.modm.transmission(*level, &refs, &mut |m| rnd.draw(m)), self.modm.gain(*level, d))
+             }
+-            Tx::CwId { call, blanks } => {
+-                let mut x = if *blanks == 0 { vec![0.0; cwid::UNIT] } else { Vec::new() };
+-                x.extend(cwid::synth(call, *blanks, false));
++            Tx::CwId { call, .. } => {
++                // Start the tone one dot after key-up. A peer's ID wait happens in receive.
++                let mut x = vec![0.0; cwid::UNIT];
++                x.extend(cwid::synth(call, 0, false));
+                 (x, 10f64.powf((d - CWID_BACKOFF_DB) / 20.0))
+             }
+         };
+@@ -410,7 +411,17 @@
+             };
+             self.c.reports.push_back(Report::Trace(format!("{what} {:?}", self.c.session.state())));
+             self.c.tx.stop_tune();
+-            let earliest = if matches!(t, Tx::CwId { .. }) { now } else { self.c.tx.next_start(now) };
++            let earliest = match &t {
++                Tx::CwId { blanks, .. } if *blanks > 0 => {
++                    // Peer sent QRT with ID. Keep the format guard, and allow for a long
++                    // base callsign at 20 WPM before keying our own ID.
++                    let peer = self.c.session.peer().split('-').next().unwrap_or("");
++                    let wait = (*blanks as usize * 7).max(cwid::units(peer).len() + 4);
++                    now + (wait * cwid::UNIT) as Time
++                }
++                Tx::CwId { .. } => now,
++                _ => self.c.tx.next_start(now),
++            };
+             if matches!(t, Tx::Data { .. }) && self.c.session.state() == State::HeaderSent {
+                 self.c.reports.push_back(Report::UnencryptedLink);
+             }
+@@ -518,7 +529,13 @@
+         self.reconfigure(cfg)
+     }
+ 
+-    fn set_p2p(&mut self, on: bool) {
++    fn set_cwid(&mut self, on: bool) -> bool {
++        // Keep both the session and its template in sync across MYCALL and BW.
++        self.update(|c| c.cwid = on);
++        true
++    }
++
++    fn set_p2p(&mut self, on: bool) {
+         self.update(|c| c.p2p = on);
+         self.c.session.reset_timing();
+     }
+diff --git a/crates/xara-phy/src/cwid.rs b/crates/xara-phy/src/cwid.rs
+--- a/crates/xara-phy/src/cwid.rs
++++ b/crates/xara-phy/src/cwid.rs
+@@ -1,6 +1,9 @@
+ use crate::dsp::sine;
+ 
+-pub const UNIT: usize = 2048;
++// At 48 kHz a 20 WPM PARIS dot lasts 60 ms. Preserve the existing
++// 1500 Hz ID and 750 Hz keep-alive tones independently of the dot length.
++pub const UNIT: usize = 2880;
++const PERIOD: usize = 2048;
+ 
+ fn morse(c: char) -> Option<&'static str> {
+     Some(match c {
+@@ -59,7 +62,7 @@
+ 
+ pub fn synth(call: &str, blanks: u32, ra_board: bool) -> Vec<f64> {
+     let text = " ".repeat(blanks as usize) + call;
+-    let tone = |k: u32, a: f64| sine(k, UNIT)[1..].iter().map(move |&s| a * s);
++    let tone = |k: u32, a: f64| sine(k, PERIOD)[1..].iter().cycle().take(UNIT).map(move |&s| a * s);
+     let mut keyed = false;
+     let mut out = Vec::new();
+     for u in units(&text) {
+

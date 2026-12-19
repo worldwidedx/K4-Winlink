@@ -1,0 +1,9 @@
+QT += widgets
+CONFIG += c++17 release
+CONFIG -= debug
+TARGET = K4-Pat
+SOURCES = main.cpp
+HEADERS = panel.h store.h gatewaylist.h passwordkeys.h composekeys.h
+DESTDIR = ../desktop
+QMAKE_CXXFLAGS_RELEASE -= -O2
+QMAKE_CXXFLAGS_RELEASE += -O1

@@ -1,0 +1,15 @@
+[package]
+name = "xara-k4"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Xara requires a backend at compile time. Only our inherited socket is opened.
+xara = { path = "../build/xaranext-k4/crates/xara", default-features = false, features = ["trusdx"] }
+xara-arq = { path = "../build/xaranext-k4/crates/xara-arq" }
+xara-host = { path = "../build/xaranext-k4/crates/xara-host" }
+xara-phy = { path = "../build/xaranext-k4/crates/xara-phy" }
+
+[profile.release]
+strip = true
