@@ -15,7 +15,7 @@ void hfPage(QString notice={},bool tuneRestored=false,Obj previous={}) {
     }
     auto settings=start("Send / Receive",[this]{home();},true);
     // Keep four 48px gateway rows visible with the full-size header keys.
-    body->setSpacing(7);
+    body->setSpacing(4);
     auto top=line(body);
     for(const QString &mode:QStringList{"ARDOP","VARA HF"}){
         auto key=button(top,mode,[=]{
@@ -60,6 +60,7 @@ void hfPage(QString notice={},bool tuneRestored=false,Obj previous={}) {
     }
     auto directory=new QStackedWidget;
     auto gateways=new GatewayList;
+    gateways->setStyleSheet("QListWidget{padding:5px 7px;}");
     gateways->setItemDelegate(new PathDelegate(gateways));
     auto picker=new QWidget;
     directory->addWidget(gateways);
@@ -398,8 +399,8 @@ void reviewPat(bool useSaved=true,bool net=false,bool mailbox=false){
     }
     auto queued=subset(db.rows("Messages"),"Outbox");
     label(body,net?QString("%1 queued   •   Send and receive over the Internet   •   No RF").arg(queued.size()):
-        isVara()?QString("%1 queued   •   XaraNext   •   CW ID   %2").arg(queued.size()).arg(varaCwIdEnabled()?"20 WPM":"Off"):
-        QString("%1 queued   •   Up to %2 call attempts   •   Send and receive mail").arg(queued.size()).arg(callLimit()),"gold");
+        isVara()?QString("%1 queued   •   Up to %2 call attempts   •   CW ID   %3").arg(queued.size()).arg(callLimit(true)).arg(varaCwIdEnabled()?"20 WPM":"Off"):
+        QString("%1 queued   •   Up to %2 call attempts   •   Send and receive mail").arg(queued.size()).arg(callLimit(false)),"gold");
     auto list=new QListWidget;body->addWidget(list,1);
     for(auto v:queued){
         auto o=v.toObject();list->addItem(str(o,"to")+"    /    "+str(o,"subject"));
@@ -516,10 +517,10 @@ void runPat(QString action,QString secret="",bool useSaved=false,bool net=false)
     if(action=="recover"||action=="connect")req["bulletins"]=bulletinRequests();
     if(action=="connect"){
         req["target"]=net?"CMS":channel("remote");
-        if(!net)req["dial"]=channel("dial").toInt();
-        if(!net && !isVara()){
-            req["connectRequests"]=callLimit();
-            req["cwId"]=cwIdEnabled();
+        if(!net){
+            req["dial"]=channel("dial").toInt();
+            req["connectRequests"]=callLimit(isVara());
+            if(!isVara())req["cwId"]=cwIdEnabled();
         }
         req["confirm"]=net?"INTERNET":"SEND";
         if(useSaved)req["useSaved"]=true;

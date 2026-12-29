@@ -61,7 +61,7 @@ def build(key):
         raise RuntimeError("Program inventory or checksums changed.")
     payload["SHA256SUMS"] = sums
     files = {name:(HERE/NAME/name).read_bytes().replace(b"\r\n", b"\n") for name in
-             ("Install-K4-Winlink","install.sh","target_partitions.py","offline.py","README.txt")}
+             ("start","Install-K4-Winlink","install.sh","target_partitions.py","offline.py","README.txt")}
     files["README.txt"] = files["README.txt"].replace(b"@VERSION@", updates.VERSION.encode("ascii"))
     for name in ("README.md","OPERATING.md","BUILDING.md","UX.md","PROPAGATION.md","FEASIBILITY.md"):
         files[name] = (ROOT/name).read_bytes().replace(b"\r\n",b"\n")
@@ -81,7 +81,7 @@ def build(key):
     files["payload.zip"] = archive(payload, layout.EXECUTABLES)
     files["SHA256SUMS"] = layout.manifest(files)
     outer = archive({NAME+"/"+n:b for n,b in files.items()},
-                    {NAME+"/Install-K4-Winlink",NAME+"/install.sh"})
+                    {NAME+"/start",NAME+"/Install-K4-Winlink",NAME+"/install.sh"})
     signed = sign(outer, key)
     with zipfile.ZipFile(io.BytesIO(signed)) as package:
         if package.testzip() is not None:

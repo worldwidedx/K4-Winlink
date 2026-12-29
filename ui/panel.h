@@ -142,21 +142,41 @@ public:
         if(f)QObject::connect(b,&QPushButton::clicked,b,[f]{f();});
         return b;
     }
-    static QComboBox *choice(QBoxLayout *layout,QStringList items,QString current="") {
-        auto c=new QComboBox; c->addItems(items); c->setCurrentText(current);
+    // Qt positions a combo popup against the screen edges, outside the page
+    // layout. Move its window as a unit to keep every row touchable.
+    class PanelChoice final : public QComboBox {
+        QWidget *panel;
+    public:
+        explicit PanelChoice(QWidget *owner):panel(owner){}
+        void showPopup() override {
+            QComboBox::showPopup();
+            auto popup=view()->window();
+            if(!popup->isVisible() || popup==window())return;
+            const auto safe=QRect(panel->mapToGlobal(QPoint()),panel->size()).marginsRemoved(panelInsets());
+            auto bounds=popup->frameGeometry();
+            if(bounds.right()>safe.right())bounds.moveRight(safe.right());
+            if(bounds.bottom()>safe.bottom())bounds.moveBottom(safe.bottom());
+            if(bounds.left()<safe.left())bounds.moveLeft(safe.left());
+            if(bounds.top()<safe.top())bounds.moveTop(safe.top());
+            if(bounds.topLeft()!=popup->frameGeometry().topLeft())popup->move(bounds.topLeft());
+        }
+    };
+    QComboBox *choice(QBoxLayout *layout,QStringList items,QString current="") {
+        auto c=new PanelChoice(this); c->addItems(items); c->setCurrentText(current);
         c->setView(new QListView); c->setMinimumContentsLength(4);
         layout->addWidget(c,1);return c;
     }
     static QLineEdit *field(QBoxLayout *l,QString text,QString hint) {
         auto e=new QLineEdit(text);e->setPlaceholderText(hint);l->addWidget(e,1);return e;
     }
-    void newPage(bool withHeaderKeys) {
+    // The bezel masks the edges of the 1024 x 600 LCD. Inset the layout
+    // itself so the painted controls and their touch targets move together.
+    static QMargins panelInsets() { return QMargins(22,36,22,24); }
+    void newPage() {
         stopForecast();
         if(page){ root->removeWidget(page);page->hide();page->deleteLater(); }
         page=new QWidget;root->addWidget(page);body=new QVBoxLayout(page);
-        // Leave equal clearance above and below the controls on the beveled LCD.
-        if(withHeaderKeys)body->setContentsMargins(16,16,16,16);
-        else body->setContentsMargins(14,9,14,12);
+        body->setContentsMargins(panelInsets());
         body->setSpacing(9);
     }
     QPushButton *headerKey(QBoxLayout *top,bool settings,Action action){
@@ -173,7 +193,7 @@ public:
         return key;
     }
     QPushButton *start(QString title,Action back={},bool withSetup=false,QString transport={}) {
-        newPage(back || withSetup);
+        newPage();
         auto h=line(body);
         if(back)headerKey(h,false,back);
         label(h,"K4-PAT","brand"); label(h," / ","dim"); label(h,title,"title",1);
@@ -444,7 +464,7 @@ public:
         overlay->setGeometry(page->rect());
         overlay->setAttribute(Qt::WA_StyledBackground);
         auto box=new QVBoxLayout(overlay);
-        box->setContentsMargins(14,12,14,14);
+        box->setContentsMargins(panelInsets());
         box->setSpacing(10);
         auto bar=line(box);
         auto finish=[=]{overlay->hide();overlay->deleteLater();};
@@ -453,6 +473,10 @@ public:
         auto input=new QPlainTextEdit(field?field->text():area->toPlainText());
         input->setPlaceholderText(field?field->placeholderText():area->placeholderText());
         input->setStyleSheet("font-size:20px;padding:10px;");
+        // The Qt scroll area hint can otherwise force the last key row
+        // below the bottom inset. Give all spare space to the editor.
+        input->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Ignored);
+        input->setMinimumHeight(90);
         box->addWidget(input,1);
         auto cursor=input->textCursor();
         if(field && field->hasSelectedText()){
@@ -481,6 +505,7 @@ public:
         auto overlay=new QWidget(page);overlay->setGeometry(rect());
         overlay->setAttribute(Qt::WA_StyledBackground);
         auto box=new QVBoxLayout(overlay);
+        box->setContentsMargins(panelInsets());
         // The review page uses the same password keypad with a temporary field.
         if(field->objectName()=="winlinkPassword"){
             box->addStretch();
@@ -593,7 +618,8 @@ public:
         QLineEdit *call,*grid;
         QLabel *status=nullptr;
         if(live){
-            body->setSpacing(7);
+            // Keep all five keyboard rows visible inside the LCD bezel.
+            body->setSpacing(3);
             auto identity=line(body);
             auto addField=[=](QString name,QString key){
                 label(identity,name,"dim");
@@ -631,7 +657,7 @@ public:
                 if(!keep){controls.eye->setChecked(false);password->setText(QString());}
                 password->setPlaceholderText(!keep?"Ask at each connection":saved&&same?
                     "Saved on this K4. Type to replace.":"Enter your Winlink password");
-                status->setText(keep?"Encrypted on this K4. Anyone using this radio can connect as this callsign.":
+                status->setText(keep?"Encrypted on this K4. Anyone using it can connect as this callsign.":
                     (saved || damaged)?"Save to forget the stored password. Cancel to keep it.":"Enter your password each time you connect.");
             };
             connect(remember,&QCheckBox::toggled,page,refresh);

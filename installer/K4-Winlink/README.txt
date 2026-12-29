@@ -9,7 +9,12 @@ FIRST INSTALL OR UPGRADE FROM THE DEVELOPMENT BUILD
    A stick already prepared with this folder needs no further extraction.
 3. Boot the K4 from SystemRescue. At the rescue console run
 
-   bash /run/archiso/bootmnt/K4-Winlink/Install-K4-Winlink
+   bash /run/archiso/bootmnt/K4-Winlink/start
+
+   The longer Install-K4-Winlink command still works. A MIDI mapper
+   installer can share this stick in its own K4-Install folder. When
+   adding both to a clean radio, install the original mapper first so
+   it can create k4user. Winlink can reuse that account.
 
 4. Check the internal K4 disk, partition and hostname. Type the exact
    INSTALL or UPDATE phrase printed on the console. Cancel if uncertain.

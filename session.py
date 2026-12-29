@@ -41,7 +41,7 @@ def mode(q):
 def call_limit(q):
     count=q.get("connectRequests",3)
     if type(count) is not int or not 2<=count<=15:
-        raise ValueError("Choose 2 to 15 ARDOP call attempts in Setup.")
+        raise ValueError(f"Choose 2 to 15 {mode(q)} call attempts in Setup.")
     return count
 
 
@@ -121,7 +121,7 @@ def validate(q):
     if q["action"] in ("connect","tune"):
         if type(q.get("sameBand",False)) is not bool:
             raise ValueError("Invalid tuning request.")
-        if q["action"]=="connect" and not vara:
+        if q["action"]=="connect":
             call_limit(q)
         if not CALL.fullmatch(q["target"]) or type(q.get("dial")) is not int or not 1800000<=q["dial"]<30000000:
             raise ValueError("Check the remote callsign and HF dial in Hz")
@@ -183,8 +183,12 @@ async def exchange(work,q):
     idle=asyncio.Event() if vara else None
     command=[str(APP/"ardopcf-k4"),"--nologfile"]
     if vara:
+        # The bridge clears this on key-up and signals it again only once
+        # XaraNext is idle and the final audio has drained.
+        idle.set()
         wave=vara_hf.waveform(WORK,q.get("wave","Auto"))
-        command=[str(APP/"xara-k4"),str(PORT),q["call"],q["bandwidth"],wave,str(WORK/"vara-2027")]
+        attempts=call_limit(q)
+        command=[str(APP/"xara-k4"),str(PORT),q["call"],q["bandwidth"],wave,str(WORK/"vara-2027"),str(attempts)]
         progress(f'XaraNext • VARA HF {q["bandwidth"]} Hz • {wave} waveform')
     ready=asyncio.Event()
     progress("Opening K4 audio in receive")
@@ -195,8 +199,17 @@ async def exchange(work,q):
         progress("12 kHz receiver audio confirmed")
         if live and vara:
             identification="20 WPM" if q.get("cwId",True) else "off"
-            progress(f'Pat calling {q["target"]} via VARA HF, {q["dial"]} Hz, CW ID {identification}')
-            result=await invoke(work,q,"connect",900)
+            progress(f'Pat calling {q["target"]} via VARA HF, {q["dial"]} Hz, up to {attempts} calls, CW ID {identification}')
+            try:
+                result=await invoke(work,q,"connect",900)
+            except RuntimeError:
+                # Pat can report an unanswered call while the modem is
+                # sending the final CW ID. Abort and guard faults bypass this.
+                if not idle.is_set():
+                    progress("Waiting for VARA HF to return to receive.")
+                    with contextlib.suppress(asyncio.TimeoutError):
+                        await asyncio.wait_for(idle.wait(),30)
+                raise
             try:
                 await asyncio.wait_for(idle.wait(),30)
                 progress("VARA HF audio complete. K4 in receive.")

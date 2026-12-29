@@ -119,11 +119,17 @@ async def exchange(a,b,unanswered=0,no_cw=False,vara=None):
         q = dict(action="connect", call=a.call, grid="CN87", bandwidth="2000MAX",
                  target=b.call, dial=int(a.values["FA"]), confirm="SEND",
                  connectRequests=unanswered, useSaved=True, rows=[])
+        if vara:
+            q.update(mode="VARA HF",bandwidth=vara,cwId=not no_cw)
         result = await session.execute(q)
-        assert result["status"].startswith("ARDOP connect timed out"),result
-        assert a.keys==unanswered and b.keys==0 and not a.keyed,(a.keys,b.keys)
+        expected="VARA HF could not establish the link" if vara else "ARDOP connect timed out"
+        assert result["status"].startswith(expected),result
+        if vara and not no_cw:
+            check_vara_morse(a.burst)
+        calls=a.keys-int(bool(vara) and not no_cw)
+        assert calls==unanswered and b.keys==0 and not a.keyed,(a.keys,b.keys)
         assert not (session.WORK/"live-ptt-owner.json").exists()
-        print("Unanswered calls",a.keys,result["status"],flush=True)
+        print("Unanswered calls",calls,result["status"],flush=True)
         return
     for n,(s,peer) in enumerate(((a,b),(b,a))):
         s.rows = [dict(id=str(n)*32, folder="Outbox", subject="Guarded test", body="Hello "+peer.call,
@@ -217,7 +223,7 @@ async def run(unanswered=0,no_cw=False,peer_first=False,vara=None,synthetic_tabl
     session.PORT = port
     session.APP = pat.BIN.parent
     if vara:
-        b.modem_command=[str(session.APP/"xara-k4"),str(b.port),b.call,vara,"Legacy","-"]
+        b.modem_command=[str(session.APP/"xara-k4"),str(b.port),b.call,vara,"Legacy","-","3"]
     if synthetic_tables:
         # Artificial tables exercise the alternate loader, not interoperability.
         # Never use these files on a radio. Temporary directory, loopback only.
@@ -230,7 +236,7 @@ async def run(unanswered=0,no_cw=False,peer_first=False,vara=None,synthetic_tabl
             raw=(Path("fixture/hf_keying")/name).read_bytes()
             (tables/name).write_bytes(raw)
             fixtures[name]=hashlib.sha256(raw).hexdigest()
-        b.modem_command[-2:]=["2027",str(tables)]
+        b.modem_command[-3:-1]=["2027",str(tables)]
         print("Synthetic waveform tables only",flush=True)
     auth = session.WORK/"remote-auth"
     auth.write_bytes(b"0"*96)
@@ -262,12 +268,18 @@ async def run(unanswered=0,no_cw=False,peer_first=False,vara=None,synthetic_tabl
         stack.enter_context(patch.object(asyncio,"create_subprocess_exec",emulate))
         stack.enter_context(patch.object(radio,"connections",lambda p:int(a.link is not None)))
         test=peer_disconnect(a,b) if peer_first else exchange(a,b,unanswered,no_cw,vara)
-        tasks = [asyncio.create_task(c) for c in (b.radio(),arq.channel(a,b),test)]
+        # A running VARA peer can respond to the initial link request even
+        # without a Pat listener. Simulate a silent channel for this test.
+        if unanswered:
+            b.link=None
+        tasks = [asyncio.create_task(c) for c in (arq.channel(a,b),test)]
+        if not unanswered:
+            tasks.insert(0,asyncio.create_task(b.radio()))
         try:
             done,_ = await asyncio.wait(tasks,timeout=480 if vara else 240,return_when=asyncio.FIRST_COMPLETED)
             # Channel teardown can overlap the final Pat mailbox collection.
             for task in done:
-                if task is tasks[1] and a.link and a.link.is_closing():
+                if task is tasks[-2] and a.link and a.link.is_closing():
                     with contextlib.suppress(ConnectionError):
                         task.result()
                     await asyncio.wait_for(tasks[-1],15)
@@ -290,11 +302,13 @@ if __name__=="__main__":
     mode.add_argument("--unanswered",type=int,choices=range(2,16),default=0)
     parser.add_argument("--no-cw",action="store_true")
     mode.add_argument("--peer-first",action="store_true")
-    mode.add_argument("--vara",choices=["500","2300","2750"])
+    parser.add_argument("--vara",choices=["500","2300","2750"])
     parser.add_argument("--synthetic-tables",action="store_true")
     args=parser.parse_args()
-    if args.no_cw and (args.unanswered or args.peer_first):
-        parser.error("--no-cw requires a normal exchange")
+    if args.vara and args.peer_first:
+        parser.error("--peer-first requires ARDOP")
+    if args.no_cw and ((args.unanswered and not args.vara) or args.peer_first):
+        parser.error("--no-cw requires a normal exchange or unanswered VARA HF call")
     if args.synthetic_tables and not args.vara:
         parser.error("--synthetic-tables requires --vara")
     with tempfile.TemporaryDirectory() as folder:

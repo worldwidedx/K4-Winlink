@@ -1,4 +1,5 @@
 """Offline VARA HF tests. No installer data or radio required."""
+import asyncio
 import contextlib
 import hashlib
 import json
@@ -37,6 +38,40 @@ class Vara(unittest.IsolatedAsyncioTestCase):
                     dict(dial=14348000),dict(confirm=""),dict(useSaved=False),dict(wave="other")):
             with self.assertRaises(ValueError):
                 session.validate(dict(self.q,**bad))
+
+    async def test_call_limits(self):
+        with patch.object(session,"invoke") as engine,patch.object(session.radio,"serve") as modem:
+            for count in (None,True,1,16,2.0,"4",[]):
+                with self.subTest(count=count),self.assertRaisesRegex(ValueError,"VARA HF call attempts"):
+                    await session.execute(dict(self.q,connectRequests=count))
+            engine.assert_not_called()
+            modem.assert_not_called()
+        for settings,expected in (({},3),({"connectRequests":2},2),({"connectRequests":15},15)):
+            q=dict(self.q,**settings)
+            session.validate(q)
+            async def serve(root,command,port,dial,live,report,ready,final_id,idle):
+                self.assertEqual(Path(command[0]).name,"xara-k4")
+                self.assertEqual(command[-1],str(expected))
+                ready.set()
+                await asyncio.Event().wait()
+            with patch.object(session.radio,"serve",serve),patch.object(session,"invoke",AsyncMock(return_value={})):
+                self.assertEqual(await session.exchange(self.root,q),{})
+
+    async def test_unanswered_waits_for_final_id(self):
+        idle=asyncio.Event()
+        async def serve(root,command,port,dial,live,report,ready,final_id,modem_idle):
+            modem_idle.clear()
+            ready.set()
+            await idle.wait()
+            modem_idle.set()
+            await asyncio.Event().wait()
+        async def failed(*args):
+            asyncio.get_running_loop().call_later(.02,idle.set)
+            raise RuntimeError("VARA HF could not establish the link.")
+        with patch.object(session.radio,"serve",serve),patch.object(session,"invoke",failed):
+            with self.assertRaisesRegex(RuntimeError,"could not establish"):
+                await asyncio.wait_for(session.exchange(self.root,self.q),2)
+            self.assertTrue(idle.is_set())
 
     async def test_2027_missing_stops_before_spool_or_modem(self):
         self.assertEqual(vara_hf.waveform(self.root,"Auto"),"Legacy")

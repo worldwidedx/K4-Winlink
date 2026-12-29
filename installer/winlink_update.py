@@ -7,7 +7,7 @@ import zipfile
 import zlib
 import hashlib
 
-VERSION = 'v0.1.3-beta'
+VERSION = 'v0.1.4-beta'
 PUBLIC_KEY = bytes.fromhex('845f961e8ea47e8549c0edbbb68c29b4cbc6bfee9a512ebf63b53365725c5911')
 MAX_ZIP = 32 * 1024 * 1024
 MAX_PROGRAM = 80 * 1024 * 1024

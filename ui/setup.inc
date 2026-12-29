@@ -15,8 +15,8 @@ void leaveSetup(){
 void setup(Section section=Station, QString message={}) {
     if(busy)return;
     if(!live){start("Station setup");stationSetup();return;}
-    newPage(true);
-    body->setSpacing(12);
+    newPage();
+    body->setSpacing(8);
     auto top=line(body);
     auto back=headerKey(top,false,[this]{leaveSetup();});
     label(top,"Winlink Setup","setupTitle",1);
@@ -24,7 +24,7 @@ void setup(Section section=Station, QString message={}) {
           section==Vara?"XaraNext":section==Ardop?"PAT   •   ARDOP":"PAT   •   "+hfMode(),"note");
     auto layout=line(body);layout->setSpacing(18);body->setStretch(1,1);
     auto nav=new QVBoxLayout;
-    layout->addLayout(nav);nav->setSpacing(6);
+    layout->addLayout(nav);nav->setSpacing(5);
     const QStringList names{"Station Setup","Remote Password","TX Audio Calibration","ARDOP","VARA HF","Propagation","Signature","Update from Front USB","Uninstall Winlink"};
     int selected=section==Simulation?Calibration:section;
     QList<QPushButton*> navigation{back};
@@ -50,8 +50,7 @@ void setup(Section section=Station, QString message={}) {
         page->show();return;
     }
     if(section==Remote)remoteSetup(title,message);
-    if(section==Ardop)ardopSetup(message);
-    if(section==Vara)varaSetup(message);
+    if(section==Ardop || section==Vara)modemSetup(section,message);
     if(section==Propagation)propSetup(message);
     if(section==Signature){
         auto enabled=new PanelCheckBox("Add my signature to new messages, replies and forwards");
@@ -82,31 +81,8 @@ bool varaCwIdEnabled() const {
     return db.state.value("vara.cwId").toBool(true);
 }
 
-void varaSetup(QString message) {
-    auto cwId=new PanelCheckBox("CW ID");
-    cwId->setObjectName("k4SetupVaraCwId");
-    cwId->setChecked(varaCwIdEnabled());
-    body->addWidget(cwId);
-    label(body,"Send your callsign in Morse at 20 WPM when the session ends.","dim")->setWordWrap(true);
-    auto status=label(body,message,"note");
-    status->setWordWrap(true);
-    connect(cwId,&QCheckBox::toggled,page,[=]{
-        status->setText(cwId->isChecked()!=varaCwIdEnabled()?"Tap Save to keep your changes.":message);
-    });
-    body->addStretch();
-    auto actions=line(body);
-    button(actions,"Save",[=]{
-        Obj next=db.state;
-        next["vara.cwId"]=cwId->isChecked();
-        if(db.save(next))setup(Vara,"VARA HF settings saved.");
-        else status->setText("Unable to save VARA HF settings.");
-    },"primary");
-    button(actions,"Cancel",[this]{setup(Vara);});
-    actions->addStretch();
-}
-
-int callLimit() const {
-    int limit=db.state.value("connectRequests").toInt(3);
+int callLimit(bool vara) const {
+    int limit=db.state.value(vara?"vara.connectRequests":"connectRequests").toInt(3);
     return limit>=2 && limit<=15 ? limit : 3;
 }
 
@@ -114,15 +90,19 @@ bool cwIdEnabled() const {
     return db.state.value("cwId").toBool(true);
 }
 
-void ardopSetup(QString message) {
-    // Same attempt control and save/cancel behavior as FT8 TX sequencing.
+void modemSetup(Section section,QString message) {
+    // Edit the selected tab independently of the active Send / Receive mode.
+    const bool vara=section==Vara;
+    const QString name=vara?"VARA HF":"ARDOP";
+    const int savedLimit=callLimit(vara);
+    const bool savedId=vara?varaCwIdEnabled():cwIdEnabled();
     auto attempts=line(body);
     label(attempts,"Maximum call attempts");
     auto count=new QSpinBox;
     auto minus=button(attempts,"−",[count]{count->stepDown();});
     count->setObjectName("k4SetupMaxAttempts");
     count->setRange(2,15);
-    count->setValue(callLimit());
+    count->setValue(savedLimit);
     count->setButtonSymbols(QAbstractSpinBox::NoButtons);
     count->setFixedSize(64,48);
     count->setAlignment(Qt::AlignCenter);
@@ -131,19 +111,20 @@ void ardopSetup(QString message) {
     auto plus=button(attempts,"+",[count]{count->stepUp();});
     minus->setFixedSize(64,48);plus->setFixedSize(64,48);
     attempts->addStretch();
-    label(body,"Choose 2 to 15 calls, including the first. Winlink stops calling when it decodes the reply. The default is 3.","dim")->setWordWrap(true);
+    label(body,"Choose 2 to 15 calls, including the first. The default is 3.\nWinlink stops calling when it decodes a reply.","dim")->setWordWrap(true);
     body->addSpacing(6);
     auto cwId=new PanelCheckBox("CW ID");
-    cwId->setObjectName("k4SetupCwId");
-    cwId->setChecked(cwIdEnabled());
+    cwId->setObjectName(vara?"k4SetupVaraCwId":"k4SetupCwId");
+    cwId->setChecked(savedId);
     body->addWidget(cwId);
-    label(body,"Send your callsign in Morse after each digital ID, including at the end of the session.","dim")->setWordWrap(true);
+    label(body,vara?"Send your callsign in Morse at 20 WPM when the session ends.":
+                    "Send your callsign in Morse after each digital ID, including at the end of the session.","dim")->setWordWrap(true);
     auto status=label(body,message,"note");
     auto update=[=]{
         int value=count->value();
         minus->setEnabled(value>count->minimum());
         plus->setEnabled(value<count->maximum());
-        bool changed=value!=callLimit() || cwId->isChecked()!=cwIdEnabled();
+        bool changed=value!=savedLimit || cwId->isChecked()!=savedId;
         status->setText(changed?"Tap Save to keep your changes.":message);
     };
     connect(count,qOverload<int>(&QSpinBox::valueChanged),page,update);
@@ -153,17 +134,17 @@ void ardopSetup(QString message) {
     auto actions=line(body);
     button(actions,"Save",[=]{
         Obj next=db.state;
-        next["connectRequests"]=count->value();
-        next["cwId"]=cwId->isChecked();
-        if(db.save(next))setup(Ardop,"ARDOP settings saved.");
-        else status->setText("Unable to save ARDOP settings.");
+        next[vara?"vara.connectRequests":"connectRequests"]=count->value();
+        next[vara?"vara.cwId":"cwId"]=cwId->isChecked();
+        if(db.save(next))setup(section,name+" settings saved.");
+        else status->setText("Unable to save "+name+" settings.");
     },"primary");
-    button(actions,"Cancel",[this]{setup(Ardop);});
+    button(actions,"Cancel",[this,section]{setup(section);});
     actions->addStretch();
 }
 
 void remoteSetup(QHBoxLayout *top,QString message) {
-    body->setSpacing(7);
+    body->setSpacing(5);
     auto result=db.request({{"op","remoteStatus"}});
     bool available=result["ok"].toBool(),saved=result["saved"].toBool();
     label(top,!available?"Unavailable":saved?"Saved":"Not saved",saved?"note":"gold");
@@ -173,7 +154,7 @@ void remoteSetup(QHBoxLayout *top,QString message) {
     auto status=label(body,!available?"Cannot read the saved login. Replace it or try again.":
         !message.isEmpty()?message:"Save changes before switching sections.",message.isEmpty()?"gold":"note");
     status->setWordWrap(true);
-    status->setMinimumHeight(48);
+    status->setMinimumHeight(42);
     body->addStretch();
     auto buttons=line(body);
     auto store=button(buttons,saved?"Replace Password":"Save Password",[=]{
@@ -272,7 +253,7 @@ Action watchRadio(int target,std::function<void(Obj)> update,bool immediate=true
 }
 
 void calibrationSetup(QList<QPushButton*> nav,bool simulate){
-    body->setSpacing(8);
+    body->setSpacing(5);
     auto modes=line(body);
     auto real=button(modes,"K4 TEST measurement",[=]{if(simulate)setup(Calibration);},simulate?"":"selected");
     auto practice=button(modes,"Practice simulation",[=]{if(!simulate)setup(Simulation);},simulate?"selected":"");

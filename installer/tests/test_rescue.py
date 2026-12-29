@@ -139,7 +139,7 @@ class RescueShell(unittest.TestCase):
         self.tmp = Path(temp.name)
         self.package = self.tmp / "K4-Winlink"
         self.package.mkdir()
-        for script in (ENTRY, "install.sh", "target_partitions.py"):
+        for script in ("start", ENTRY, "install.sh", "target_partitions.py"):
             shutil.copyfile(SOURCE / script, self.package / script)
         make_package(self.package)
         commands = self.tmp / "commands"
@@ -157,8 +157,8 @@ class RescueShell(unittest.TestCase):
                         DEVICES=json.dumps({"blockdevices": [RADIO, RESCUE, USB]}),
                         FSTAB="tmpfs /var/volatile tmpfs defaults 0 0\n/dev/fake1 /boot vfat defaults 0 0")
 
-    def run_fixture(self, text, *args, success=False):
-        run = subprocess.run(["bash", str(self.package / ENTRY), *args], text=True, input=text,
+    def run_fixture(self, text, *args, success=False, entry="start"):
+        run = subprocess.run(["bash", str(self.package / entry), *args], text=True, input=text,
                              env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                              cwd=self.tmp, timeout=10)
         self.assertEqual(run.returncode == 0, success, run.stdout)
@@ -167,6 +167,12 @@ class RescueShell(unittest.TestCase):
         trace = log.read_text() if log.exists() else ""
         self.assertFalse((self.tmp / "mounted").exists(), trace)
         return run.stdout, trace
+
+    def test_original_launcher_still_works(self):
+        out, trace = self.run_fixture("/dev/fake4\nINSTALL /dev/fake4\n", "--no-reboot",
+                                      entry=ENTRY, success=True)
+        self.assertIn("Staged and called offline.py install", out)
+        self.assertNotIn("systemctl", trace)
 
     def test_install_retry_target(self):
         out, trace = self.run_fixture("/dev/fake2\n/dev/fake4\nINSTALL /dev/fake4\n",

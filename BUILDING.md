@@ -43,6 +43,9 @@ python3 verify_guarded.py
 python3 verify_guarded.py --no-cw
 python3 verify_guarded.py --peer-first
 python3 verify_guarded.py --unanswered 5
+python3 verify_guarded.py --vara 500 --unanswered 2 --no-cw
+python3 verify_guarded.py --vara 2300 --unanswered 4
+python3 verify_guarded.py --vara 2750 --unanswered 15 --no-cw
 ~~~
 
 The modem build checks the commit, stages a git archive under build/ardop, adapts the Linux sound layer and binds the host sockets to loopback. The upstream checkout stays unchanged. The static glibc linker warns about name resolution for the unused web server. The supplied launcher does not enable that server or USB HID PTT.

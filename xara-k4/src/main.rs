@@ -139,9 +139,13 @@ impl Audio for K4 {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<_> = env::args().collect();
-    let [_, port, call, bw, wave, dir] = argv.as_slice() else {
+    let [_, port, call, bw, wave, dir, attempts] = argv.as_slice() else {
         return Err("invalid arguments".into());
     };
+    let attempts = attempts.parse::<u32>()?;
+    if !(2..=15).contains(&attempts) {
+        return Err("invalid call limit".into());
+    }
     let bw = Bandwidth::ALL
         .into_iter()
         .find(|b| b.hz().to_string() == *bw)
@@ -168,6 +172,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The K4 defaults to ID on for every callsign. Pat sets CWID before CONNECT.
     cfg.cwid = true;
     cfg.host.registered = false;
+    // HF Calling counts the initial request toward this limit.
+    cfg.host.retries = attempts;
     let station = Station::new(cfg, opts);
     let mut tnc = Tnc::new(station, Host::bind("127.0.0.1", port.parse()?)?);
     k4.notify(b"B")?;

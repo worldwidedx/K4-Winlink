@@ -218,7 +218,7 @@ elif q["action"]=="connect" and (folder/"abort").exists():
     flag.write_text("finished")
 elif q["action"]=="connect" and q["mode"]=="VARA HF":
     assert q["target"]=="N0VHF" and q["useSaved"] and q["wave"]=="Legacy"
-    assert q["bandwidth"]=="2300" and q["cwId"] is False and "connectRequests" not in q
+    assert q["bandwidth"]=="2300" and q["cwId"] is False and q["connectRequests"]==4
     print(json.dumps(dict(result=dict(status="VARA HF request passed"))))
 elif q["action"]=="connect":
     assert q["connectRequests"]==5 and q["target"]=="N0XYZ" and q["useSaved"]
@@ -256,6 +256,34 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
     Obj sample=mail("Outbox","N0ABC","N0XYZ","Mailbox test","Offline validation");
     state["Messages"]=Rows{sample};if(!p.db.save(state))return 6;
     p.home();p.show();
+    // Check actual widget and touch bounds after layout, including child
+    // overlays. Item widgets scroll inside an already checked viewport.
+    int layoutChecks=0;
+    bool bezelOk=true;
+    auto checkBounds=[&]{
+        const QRect safe(22,36,980,540);
+        ++layoutChecks;
+        for(auto w:p.page->findChildren<QWidget*>()){
+            if(!w->isVisible() || !w->width() || !w->height())continue;
+            if(!(qobject_cast<QAbstractButton*>(w) || qobject_cast<QLabel*>(w) ||
+                 qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QAbstractScrollArea*>(w) ||
+                 qobject_cast<QLineEdit*>(w) || qobject_cast<QComboBox*>(w) ||
+                 qobject_cast<QProgressBar*>(w)))continue;
+            QRect bounds(w->mapTo(&p,QPoint()),w->size());
+            auto parent=w->parentWidget();
+            bool clipped=false;
+            while(parent && parent!=p.page && !qobject_cast<QAbstractScrollArea*>(parent)){
+                if(!QRect(parent->mapTo(&p,QPoint()),parent->size()).contains(bounds))clipped=true;
+                parent=parent->parentWidget();
+            }
+            if(parent!=p.page)continue;
+            if(clipped || !safe.contains(bounds)){
+                bezelOk=false;
+                qWarning()<<"Outside LCD safe area"<<layoutChecks<<w<<bounds<<"clipped"<<clipped
+                          <<(qobject_cast<QAbstractButton*>(w)?w->property("text"):w->property("role"));
+            }
+        }
+    };
     auto settle=[&](int limit=40000){
         QElapsedTimer t;t.start();
         do {
@@ -266,12 +294,28 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
         // The worker can finish on the last pass and create a page. Let Qt
         // show its children and apply the layout before checking geometry.
         for(int i=0;i<3;++i)app.processEvents();
+        if(!p.busy)checkBounds();
         return !p.busy;
     };
     auto click=[&](const QString &name){
         for(auto b:p.page->findChildren<QPushButton*>())
             if(b->isVisible() && b->isEnabled() && b->text().startsWith(name)) {b->click();return settle();}
         return false;
+    };
+    auto checkPopups=[&]{
+        for(auto field:p.page->findChildren<QComboBox*>()){
+            if(!field->isVisible() || !field->isEnabled())continue;
+            field->showPopup();
+            app.processEvents();
+            auto popup=field->view()->window();
+            auto bounds=popup->frameGeometry().translated(-p.mapToGlobal(QPoint()));
+            if(!popup->isVisible() || !QRect(22,36,980,540).contains(bounds)){
+                qWarning()<<"Dropdown outside LCD safe area"<<bounds;
+                bezelOk=false;
+            }
+            field->hidePopup();
+            app.processEvents();
+        }
     };
     auto output=[&]{
         auto l=p.page->findChild<QPlainTextEdit*>();
@@ -331,6 +375,7 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
         return true;
     };
     auto capture=[&](QString name){
+        checkBounds();
         return !app.arguments().contains("--sandbox") || !app.arguments().contains("--captures") ||
                p.grab().save(QDir::home().filePath(name+".png"));
     };
@@ -349,24 +394,24 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
     // Check actual geometry after Qt layout and style application.
     auto headerBack=[&]{
         auto back=p.page->findChild<QPushButton*>("k4SetupBack");
-        if(!back || back->geometry()!=QRect(16,16,113,54)){
+        if(!back || back->geometry()!=QRect(22,36,113,54)){
             qWarning()<<"Expected Back in upper left, got"<<back<<(back?back->geometry():QRect());
             capture("back-layout");
         }
         int backs=0;
         for(auto b:p.page->findChildren<QPushButton*>())if(b->isVisible() && b->text()=="Back")++backs;
         return backs==1 && back && back->isVisible() && back->isEnabled() && back->text()=="Back" &&
-               back->geometry()==QRect(16,16,113,54) && !enabledKey("Exit");
+               back->geometry()==QRect(22,36,113,54) && !enabledKey("Exit");
     };
     auto headerKeys=[&]{
         auto key=p.page->findChild<QPushButton*>("k4WinlinkSetup");
         if(!headerBack() || !key || !key->isVisible() || !key->isEnabled() || key->text()!="SETUP" ||
-           key->geometry()!=QRect(p.page->width()-16-113,16,113,54))return false;
+           key->geometry()!=QRect(p.page->width()-22-113,36,113,54))return false;
         for(auto b:p.page->findChildren<QPushButton*>()){
             if(!b->isVisible() || !b->text().startsWith("Send / Receive"))continue;
             const int gap=p.page->height()-b->geometry().bottom()-1;
-            if(gap!=key->y()){
-                qWarning()<<"Unequal top and bottom clearances"<<key->y()<<gap;
+            if(gap!=24){
+                qWarning()<<"Unexpected bottom clearance"<<gap;
                 return false;
             }
         }
@@ -580,12 +625,12 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
                    b->fontMetrics().horizontalAdvance(b->text())>b->width()-24))return false;
             return p.rect().contains(p.page->geometry());
         };
-        p.maintenanceSample={{"current","v0.1.3-beta"},{"error","Insert a FAT32 drive."}};
+        p.maintenanceSample={{"current","v0.1.4-beta"},{"error","Insert a FAT32 drive."}};
         p.setup(Panel::Update);
         if(!settle() || enabledKey("Install Update") || !enabledKey("Check Again"))return 206;
-        p.maintenanceSample={{"current","v0.1.3-beta"},{"token",QString(64,'a')},{"shared",true},
+        p.maintenanceSample={{"current","v0.1.4-beta"},{"token",QString(64,'a')},{"shared",true},
                              {"accountReason","FT8 and the MIDI mapper use k4user. The account will be kept."},
-                             {"version","v0.1.4-beta"},{"restart",true}};
+                             {"version","v0.1.5-beta"},{"restart",true}};
         if(!click("Check Again") || !capture("usb-update") || !fits() || !click("Install Update") ||
             p.maintenanceChoice!="update")return 207;
         p.maintenanceChoice.clear();
@@ -747,16 +792,21 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
     previousVara["varaOverrides"]=Obj{{"N0VHF@14101200","2027"}};
     if(!p.db.save(previousVara))return 197;
     if(!click("VARA HF") || !capture("vara-setup") || !varaId() || !varaId()->isChecked() ||
-       p.cwIdEnabled() || !standardVara())return 102;
+       p.cwIdEnabled() || !standardVara() || count()!=3 || !click("−") ||
+       count()!=2 || enabledKey("−"))return 102;
+    for(int i=2;i<15;++i)if(!click("+"))return 198;
+    if(count()!=15 || enabledKey("+"))return 198;
     varaId()->click();
     if(!checkBox("vara-cw-id"))return 156;
     varaId()->click();
-    if(!click("Cancel") || !varaId()->isChecked() || !standardVara())return 157;
+    if(!click("Cancel") || !varaId()->isChecked() || !standardVara() || count()!=3 || !click("+"))return 157;
     varaId()->click();
     if(!click("Save") || !standardVara() || varaId()->isChecked() ||
        !click("Back") || !openSetup() || !click("VARA HF") || varaId()->isChecked() ||
-       !standardVara() || !click("Station Setup"))return 158;
-    qInfo()<<"VARA HF CW ID default, independent ARDOP preference, contrast, cancel and persistence passed";
+       !standardVara() || count()!=4 ||
+       p.db.request({{"op","open"}})["mail"].toObject().value("vara.connectRequests").toInt()!=4 ||
+       !click("ARDOP") || count()!=5 || !click("Station Setup"))return 158;
+    qInfo()<<"VARA HF call range, independent ARDOP settings, CW ID, cancel and persistence passed";
     auto remember=p.page->findChild<QCheckBox*>();
     if(!remember)return 20;
     if(!checkBox("setup"))return 43;
@@ -891,6 +941,11 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
         return capture(early?"abort-early":p.isVara()?"abort-vara":"abort-ardop") &&
                click("Review connection") && waitFor("Transmit");
     };
+    auto showsLimit=[&](int count){
+        for(auto l:p.page->findChildren<QLabel*>())
+            if(l->isVisible() && l->text().contains(QString("Up to %1 call attempts").arg(count)))return true;
+        return false;
+    };
     if(!click("Outbox") || !click("Send / Receive") || !click("VARA HF") || !p.isVara() ||
        !p.channel("dial").isEmpty())return 103;
     if(!click("Refresh RMS list") || !waitFor("Refresh RMS list") || !p.isVara() ||
@@ -898,12 +953,13 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
     auto vlist=p.page->findChild<QListWidget*>();
     if(!headerKeys() || !vlist || !vlist->isVisible() || vlist->count()!=1 || !vlist->item(0)->text().startsWith("N0VHF") ||
        !capture("vara-refreshed"))return 104;
+    checkPopups();
     vlist->itemActivated(vlist->item(0));
     if(!settle() || p.channel("dial")!="14101200" || !capture("vara-gateway") || !standardVara() ||
        !click("Review connection") || !waitFor("Transmit") || !standardVara() || !click("Cancel"))return 105;
     if(!click("ARDOP") || p.channel("remote")!="N0XYZ" ||
        !click("VARA HF") || !standardVara() || !click("Review connection") || !waitFor("Transmit") ||
-       !capture("vara-review") || !abortSession(false) || !standardVara() ||
+       !showsLimit(4) || !capture("vara-review") || !abortSession(false) || !standardVara() ||
        p.sessionScript!=fixture.fileName() || !click("Transmit") ||
        !output().contains("VARA HF request passed") || !click("Done") || !click("Inbox") ||
        !click("Send / Receive") || !click("ARDOP"))return 106;
@@ -930,6 +986,7 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
         settle();
     };
     qInfo()<<"Directory viewport"<<surface->size()<<"bar"<<bar->size()<<"max"<<bar->maximum();
+    checkPopups();
     if(!bandKey||!bar->isVisible()||bar->width()!=40||bar->maximum()<20000||
        !capture("gateway-list")||surface->height()<4*GatewayList::RowHeight)return 80;
     drag(surface,{100,160},{100,120},{100,64});
@@ -1033,9 +1090,7 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
     qInfo()<<"RMS refresh returned directly to both HF lists. Error dismissal kept the band and channel without retuning.";
     if(!click("Review connection")||password()||!waitFor("Transmit"))return 71;
     if(!abortSession(false) || !abortSession(true))return 143;
-    bool showsLimit=false;
-    for(auto l:p.page->findChildren<QLabel*>())if(l->text().contains("Up to 5 call attempts"))showsLimit=true;
-    if(!showsLimit || !capture("call-review") || p.sessionScript!=fixture.fileName() ||
+    if(!showsLimit(5) || !capture("call-review") || p.sessionScript!=fixture.fileName() ||
        !click("Transmit") || !output().contains("Fixture received five-call limit") || !click("Done") ||
        !click("Send / Receive") || !click("Review connection") || !waitFor("Transmit"))return 79;
     qInfo()<<"ARDOP call range, cancel, save, review and synthetic session request passed";
@@ -1101,6 +1156,7 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
             return false;
         };
         if(!idle() || !capture("path-setup") || !click("Save") || !idle())return 145;
+        checkPopups();
         p.hfPage();
         if(!idle() || !capture("path-list") || p.pathValues.size()!=3){
             qWarning()<<"Missing forecast values"<<p.pathValues.size();return 146;
@@ -1149,6 +1205,8 @@ elif q["action"]=="calibrate" and q["confirm"]=="K4 TEST" and q["dial"]==7074000
         if(QFileInfo(tuning).size()!=tunedBefore)return 155;
         qInfo()<<"Forecast settings, live model, path sort, UTC preview, radio queue, duplicate protection, reply handling, clear and zero tuning passed";
     }
+    qInfo()<<"LCD safe area checks"<<layoutChecks<<"passed"<<bezelOk;
+    if(!bezelOk)return 215;
     if(app.arguments().contains("--sandbox"))return 0;
     // Normal production-worker checks must never tune the physical receiver.
     auto noGateway=p.db.state;
