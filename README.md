@@ -1,8 +1,8 @@
 # K4-Winlink
 
-**Winlink mail on the Elecraft K4 touchscreen** · First release · **v0.1.4-beta**
+**Winlink mail on the Elecraft K4 touchscreen** · First release · **v0.1.4-beta** · Installer revision 2
 
-[**Download K4-Winlink-Install.zip**](https://github.com/worldwidedx/K4-Winlink/releases/download/v0.1.4-beta/K4-Winlink-Install.zip) · [SHA-256 checksum](https://github.com/worldwidedx/K4-Winlink/releases/download/v0.1.4-beta/K4-Winlink-Install.zip.sha256) · [Release notes](https://github.com/worldwidedx/K4-Winlink/releases/tag/v0.1.4-beta)
+[**Download K4-Winlink-Install.zip**](https://github.com/worldwidedx/K4-Winlink/releases/download/v0.1.4-beta-installer.2/K4-Winlink-Install.zip) · [SHA-256 checksum](https://github.com/worldwidedx/K4-Winlink/releases/download/v0.1.4-beta-installer.2/K4-Winlink-Install.zip.sha256) · [Release notes](https://github.com/worldwidedx/K4-Winlink/releases/tag/v0.1.4-beta-installer.2)
 
 Send and receive mail over **ARDOP** or **VARA HF** by radio, or use **Telnet** over the K4’s Internet connection. Pat, both HF modems and the audio bridge run on the K4. You can operate without an external computer, sound card or FT8 installation.
 
@@ -56,7 +56,6 @@ You need a computer to prepare the drive, a USB keyboard, a display that shows t
 ```text
 USB drive/
 └── K4-Winlink/
-    ├── start
     ├── Install-K4-Winlink
     ├── install.sh
     ├── payload.zip
@@ -72,10 +71,10 @@ USB drive/
 3. At the SystemRescue root console, run this command exactly.
 
    ```bash
-   bash /run/archiso/bootmnt/K4-Winlink/start
+   bash /run/archiso/bootmnt/K4-Winlink/Install-K4-Winlink
    ```
 
-   The longer command `bash /run/archiso/bootmnt/K4-Winlink/Install-K4-Winlink` still works. Both launch the same installer. The mapper’s separate `K4-Install/start` command installs the mapper.
+   This command also works on sticks prepared with the original v0.1.4-beta ZIP.
 
 4. Review the disk list. Enter the full path of the **internal K4 ext4 root partition**. The largest eligible partition is a suggestion. Check the selected device and hostname after the installer’s read-only check. Type `q` at the partition prompt or press **Ctrl+C** before confirmation if uncertain.
 5. For a new installation, type the complete **INSTALL** phrase shown, including the device path. An existing installation should prompt for **UPDATE**. Stop if the action or disk differs from what you expect.
@@ -185,7 +184,7 @@ USB backups in `K4-Pat/Messages` and `K4-Pat/Logs` contain readable data. Protec
 
 | Symptom | What to check |
 | --- | --- |
-| Installer command cannot be found | Check that the boot drive contains `K4-Winlink/start` and `K4-Winlink/Install-K4-Winlink` under its root. Extract the release asset, keeping the inner payload zipped. |
+| Installer command cannot be found | Check that the boot drive contains `K4-Winlink/Install-K4-Winlink` under its root. Extract the release asset, keeping the inner payload zipped. |
 | Winlink is missing from Fn | Check that the K4 booted from the internal disk and that the installer reported success. Check whether the shared Fn row was disabled during recovery. |
 | Mailbox in use | Save your work and exit Winlink on the other display. |
 | **Check RX** fails | Recheck the **K4 Globe** password, close other remote audio sessions and retry in receive. |
@@ -207,7 +206,7 @@ USB backups in `K4-Pat/Messages` and `K4-Pat/Logs` contain readable data. Protec
 **If the displays fail to start**, boot the SystemRescue stick and run the following command. Confirm the correct partition. This disables the shared Fn row for **all custom apps** and preserves their data.
 
 ```bash
-bash /run/archiso/bootmnt/K4-Winlink/start --disable-ui
+bash /run/archiso/bootmnt/K4-Winlink/Install-K4-Winlink --disable-ui
 ```
 
 Use `--enable-ui` in place of `--disable-ui` to restore the row. Use `--uninstall` for permanent offline removal. Follow the console prompts and reboot to the internal disk.
@@ -218,4 +217,4 @@ The v0.1.4-beta application was installed on a K4 over SSH. Both display process
 
 First installation on a bare radio, an actual upgrade through the front USB port, permanent removal and physical bezel clearance still need hardware verification. The software tests check control geometry offscreen.
 
-[Operating guide](OPERATING.md) · [Mailbox and USB reference](UX.md) · [Propagation details](PROPAGATION.md) · [Installer details](installer/README.md) · [Build and tests](BUILDING.md) · [Modem integration](FEASIBILITY.md) · [Third-party notices](LICENSES/NOTICE.md) · [Tagged source](https://github.com/worldwidedx/K4-Winlink/tree/v0.1.4-beta)
+[Operating guide](OPERATING.md) · [Mailbox and USB reference](UX.md) · [Propagation details](PROPAGATION.md) · [Installer details](installer/README.md) · [Build and tests](BUILDING.md) · [Modem integration](FEASIBILITY.md) · [Third-party notices](LICENSES/NOTICE.md) · [Tagged source](https://github.com/worldwidedx/K4-Winlink/tree/v0.1.4-beta-installer.2)

@@ -47,7 +47,7 @@ def sign(archive, key):
     return signed
 
 
-def build(key):
+def build(key, tag=updates.VERSION):
     if key.resolve().is_relative_to(ROOT):
         raise RuntimeError("Keep the private release key outside the project.")
     for name, source in (("winlink_layout.py", ROOT/"install-k4.py"),
@@ -61,13 +61,13 @@ def build(key):
         raise RuntimeError("Program inventory or checksums changed.")
     payload["SHA256SUMS"] = sums
     files = {name:(HERE/NAME/name).read_bytes().replace(b"\r\n", b"\n") for name in
-             ("start","Install-K4-Winlink","install.sh","target_partitions.py","offline.py","README.txt")}
+             ("Install-K4-Winlink","install.sh","target_partitions.py","offline.py","README.txt")}
     files["README.txt"] = files["README.txt"].replace(b"@VERSION@", updates.VERSION.encode("ascii"))
     for name in ("README.md","OPERATING.md","BUILDING.md","UX.md","PROPAGATION.md","FEASIBILITY.md"):
         files[name] = (ROOT/name).read_bytes().replace(b"\r\n",b"\n")
     # GitHub renders relative repository links. Use the tagged copy for
     # screenshots and developer files that aren't on the rescue drive.
-    tagged = ("https://github.com/worldwidedx/K4-Winlink/blob/"+updates.VERSION+"/").encode()
+    tagged = ("https://github.com/worldwidedx/K4-Winlink/blob/"+tag+"/").encode()
     for name in ("README.md","BUILDING.md"):
         for prefix in (b"screenshots/",b"installer/",b"LICENSES/"):
             files[name]=files[name].replace(b"]("+prefix,b"]("+tagged+prefix)
@@ -81,7 +81,7 @@ def build(key):
     files["payload.zip"] = archive(payload, layout.EXECUTABLES)
     files["SHA256SUMS"] = layout.manifest(files)
     outer = archive({NAME+"/"+n:b for n,b in files.items()},
-                    {NAME+"/start",NAME+"/Install-K4-Winlink",NAME+"/install.sh"})
+                    {NAME+"/Install-K4-Winlink",NAME+"/install.sh"})
     signed = sign(outer, key)
     with zipfile.ZipFile(io.BytesIO(signed)) as package:
         if package.testzip() is not None:
@@ -102,4 +102,6 @@ def build(key):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sign-key", type=Path, required=True)
-    build(parser.parse_args().sign_key)
+    parser.add_argument("--tag", default=updates.VERSION, help="GitHub tag for bundled documentation links")
+    args = parser.parse_args()
+    build(args.sign_key, args.tag)

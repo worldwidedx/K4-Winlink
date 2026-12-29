@@ -1,4 +1,0 @@
-#!/bin/bash
-# Use the mapper's short command while keeping one installer and log path.
-set -eu
-exec bash "$(dirname -- "$0")/Install-K4-Winlink" "$@"

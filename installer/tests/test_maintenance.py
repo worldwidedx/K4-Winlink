@@ -31,10 +31,13 @@ class SignedPackage(unittest.TestCase):
         for name,content in files.items():
             self.assertEqual(content,(ROOT/"dist/k4-pat"/name).read_bytes())
         with zipfile.ZipFile(RELEASE) as z:
-            for launcher in ("start", "Install-K4-Winlink"):
-                member = "K4-Winlink/"+launcher
-                self.assertEqual(z.read(member), (ROOT/"installer"/member).read_bytes().replace(b"\r\n",b"\n"))
-                self.assertTrue((z.getinfo(member).external_attr >> 16) & 0o111)
+            member = "K4-Winlink/Install-K4-Winlink"
+            self.assertNotIn("K4-Winlink/start", z.namelist())
+            self.assertEqual(z.read(member), (ROOT/"installer"/member).read_bytes().replace(b"\r\n",b"\n"))
+            self.assertTrue((z.getinfo(member).external_attr >> 16) & 0o111)
+            for guide in ("K4-Winlink/README.md", "K4-Winlink/README.txt"):
+                self.assertIn(b"bash /run/archiso/bootmnt/K4-Winlink/Install-K4-Winlink", z.read(guide))
+                self.assertNotIn(b"K4-Winlink/start", z.read(guide))
             for path in z.namelist():
                 self.assertEqual(z.read(path),(ROOT/"dist"/path).read_bytes())
         with self.assertRaisesRegex(RuntimeError,"already installed"):

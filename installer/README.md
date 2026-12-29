@@ -4,12 +4,12 @@ Start with the [release download and installation steps](../README.md#installati
 
 | Task | Media and action |
 | --- | --- |
-| First install, or upgrade a development build | Extract the release ZIP to a writable SystemRescue stick. Boot it and run `bash /run/archiso/bootmnt/K4-Winlink/start`. |
+| First install, or upgrade a development build | Extract the release ZIP to a writable SystemRescue stick. Boot it and run `bash /run/archiso/bootmnt/K4-Winlink/Install-K4-Winlink`. |
 | Upgrade from the touchscreen | Place the intact signed `K4-Winlink-Install.zip` at the top level of a single-volume FAT32 drive. Use **Fn → Winlink → SETUP → Update from Front USB**. |
 | Remove the app | Export important data first. Use **SETUP → Uninstall Winlink**, or append `--uninstall` to the rescue command. |
 | Disable or restore the shared Fn row | Append `--disable-ui` or `--enable-ui` to the rescue command. Both options affect all custom Fn apps. |
 
-The short `start` command launches `Install-K4-Winlink` with the same options, disk checks, confirmation prompts and logging. Both names work. Keep Winlink in its own `K4-Winlink` folder beside the mapper’s `K4-Install` folder. If installing both on a clean K4, install the original mapper first so it can create the shared account.
+Keep Winlink in its own `K4-Winlink` folder beside the mapper’s `K4-Install` folder. If installing both on a clean K4, install the original mapper first so it can create the shared account.
 
 ## What changes on the radio
 

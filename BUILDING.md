@@ -58,6 +58,8 @@ Use `installer/build.py` for the signed SystemRescue and front-port package. The
 
 To publish a new release, increment VERSION in installer/winlink_update.py, rebuild with `bash ui/build-k4.sh` and use Python 3.10+ and OpenSSL 3 to run `python -B installer/build.py --sign-key PATH_TO_PRIVATE_PEM`. Keep the original Ed25519 key outside the project, radio and USB drive. Copy dist/K4-Winlink to the root of a trusted SystemRescue stick for boot installation. For front USB updates copy dist/K4-Winlink-Install.zip intact to a single-volume FAT32 drive. Keep only one release under that filename. The recovery scripts on boot media must come from a trusted copy. A checksum detects accidental damage, but does not establish who created a boot stick.
 
+For an installer-only revision, reuse the unchanged application payload and version. Update the release links in the README and pass the new GitHub tag to the packaging command, for example `--tag v0.1.4-beta-installer.2`. This keeps the bundled guides linked to the matching installer source. The front USB updater still checks the application version.
+
 The signing key is external to the repository. A development build must use its own key pair and matching public key in `installer/winlink_update.py`. Installed radios accept only updates signed by their configured publisher. Keep the signing key private.
 
 With the assembled program and signed ZIP under `dist`, run `python3 -B -m unittest discover -v -s installer/tests` in a disposable Linux test environment. The installer tests that check file ownership require UID 0 and use temporary files and mocked account and disk commands. The development-build migration test also requires the original development archive.
